@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GRAPES SPS - Vital Telemetry & PNG Chart Archive</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+  <!-- 1. Top Cyan Status Header -->
+  <header class="top-header">
+    <div class="badge-box">SPS</div>
+    <div class="cyan-banner" id="topStatusBanner">OFFLINE | WAITING FOR ESP32 TELEMETRY</div>
+    <div class="sync-banner">
+      <span id="cloudStatusText">CLOUD: NOT SET</span>
+      <span>|</span>
+      <span id="espConnBadge" class="status-offline">ESP32: DISCONNECTED</span>
+      <span>|</span>
+      <span id="pngCountBanner">PNG ARCHIVE: 0 / 51</span>
+      <span>|</span>
+      <span id="espQueueText">QUEUE: --</span>
+    </div>
+    <div class="clock-box" id="digitalClock">00:00:00</div>
+  </header>
+
+  <!-- 2. Experiment Metadata Bar -->
+  <div class="meta-bar">
+    <div class="meta-left">
+      <div>
+        <span class="label">EXP:</span>
+        <select id="expSelector" onchange="onExperimentChanged()">
+          <option value="">NO DATA (ESP32 OFFLINE)</option>
+        </select>
+      </div>
+      <div>
+        <span class="label">MODE:</span>
+        <strong id="metaMode" style="color: var(--muted-text);">---</strong>
+      </div>
+      <div>
+        <span class="label">BLOCK:</span>
+        <strong id="metaBlock" style="color: var(--muted-text);">--/12 (--.-h / 60.0h)</strong>
+      </div>
+      <div>
+        <span class="label">VIEW:</span>
+        <strong id="metaPeriod" style="color: var(--yellow-temp);">LIVE STREAM</strong>
+      </div>
+    </div>
+    <div id="tgSyncBadge" style="color: var(--muted-text); font-weight: bold;">TG: WAITING</div>
+  </div>
+
+  <!-- 3. Main 4-Channel Telemetry Monitor Grid (All 3 Factors + Raw Mass) -->
+  <main class="monitor-grid">
+    <!-- Row 1: RAW MASS (Green) -->
+    <section class="channel-row" style="color: var(--green-mass);">
+      <div class="waveform-box">
+        <canvas id="canvasMass"></canvas>
+        <div class="channel-overlay-title">MASS <small>grams (HX711 Load Cell)</small></div>
+        <div class="no-signal-overlay" id="noSignalMass">NO SENSOR SIGNAL — WAITING FOR ESP32</div>
+      </div>
+      <div class="readout-box">
+        <div class="readout-top"><span>MASS</span><small>g</small></div>
+        <div class="readout-main">
+          <div class="big-number" id="valMass">---</div>
+          <div class="limits-stack">
+            <div id="valInitMass">INIT: ---</div>
+            <div>MIN: ---</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 2: FACTOR 1 — MASS LOSS % (Cyan) -->
+    <section class="channel-row" style="color: var(--cyan-loss);">
+      <div class="waveform-box">
+        <canvas id="canvasLoss"></canvas>
+        <div class="channel-overlay-title">FACTOR 1: MASS LOSS <small>% (12×5H + 4×15H + 60H Final PNG)</small></div>
+        <div class="no-signal-overlay" id="noSignalLoss">NO SENSOR SIGNAL — WAITING FOR ESP32</div>
+      </div>
+      <div class="readout-box">
+        <div class="readout-top"><span>LOSS %</span><small>%</small></div>
+        <div class="readout-main">
+          <div class="big-number" id="valLoss">---</div>
+          <div class="limits-stack">
+            <div>MAX: 100</div>
+            <div id="valLossGrams">--- g</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 3: FACTOR 2 — TEMPERATURE °C (Yellow) -->
+    <section class="channel-row" style="color: var(--yellow-temp);">
+      <div class="waveform-box">
+        <canvas id="canvasTemp"></canvas>
+        <div class="channel-overlay-title">FACTOR 2: TEMP <small>°C (12×5H + 4×15H + 60H Final PNG)</small></div>
+        <div class="no-signal-overlay" id="noSignalTemp">NO SENSOR SIGNAL — WAITING FOR ESP32</div>
+      </div>
+      <div class="readout-box">
+        <div class="readout-top"><span>TEMP °C</span><small>°C</small></div>
+        <div class="readout-main">
+          <div class="big-number" id="valTemp">---</div>
+          <div class="limits-stack">
+            <div>HI: 65</div>
+            <div>LO: 15</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Row 4: FACTOR 3 — HUMIDITY %RH (Magenta) -->
+    <section class="channel-row" style="color: var(--magenta-rh);">
+      <div class="waveform-box">
+        <canvas id="canvasHumidity"></canvas>
+        <div class="channel-overlay-title">FACTOR 3: HUMIDITY <small>%RH (12×5H + 4×15H + 60H Final PNG)</small></div>
+        <div class="no-signal-overlay" id="noSignalHumidity">NO SENSOR SIGNAL — WAITING FOR ESP32</div>
+      </div>
+      <div class="readout-box">
+        <div class="readout-top"><span>RH %</span><small>%RH</small></div>
+        <div class="readout-main">
+          <div class="big-number" id="valHumidity">---</div>
+          <div class="limits-stack">
+            <div>HI: 100</div>
+            <div id="valBlockRight">BLK --/12</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 4. Bottom Soft-Key Controls -->
+  <footer class="softkeys-bar">
+    <button class="softkey active" data-period="LIVE" onclick="setGraphPeriod('LIVE', this)">LIVE</button>
+    <button class="softkey" data-period="5H" onclick="setGraphPeriod('5H', this)">5 HOURS</button>
+    <button class="softkey" data-period="15H" onclick="setGraphPeriod('15H', this)">15 HOURS</button>
+    <button class="softkey" data-period="60H" onclick="setGraphPeriod('60H', this)">60 HOURS</button>
+    <button class="softkey demo-key" id="btnDemoLive" onclick="toggleLiveSimulation()">DEMO LIVE</button>
+    <button class="softkey png-key" onclick="openPngGalleryModal()">PNG CHARTS (51)</button>
+    <button class="softkey" onclick="downloadAllPngsZip()">SAVE PNG ZIP</button>
+    <button class="softkey" onclick="exportCsvBackup()">EXPORT CSV</button>
+    <button class="softkey blue-key" onclick="openConfigModal()">CLOUD URL</button>
+  </footer>
+
+  <!-- PNG Gallery Modal (36 Block PNGs + 12 15H PNGs + 3 Final 60H PNGs) -->
+  <div class="modal-backdrop" id="pngModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="pngModalTitle">Saved PNG Graphs Archive (36 Block + 12 [15H] + 3 Final [60H])</h2>
+        <button class="mini-btn" onclick="closeModal('pngModal')">✕ CLOSE</button>
+      </div>
+
+      <div class="gallery-tabs">
+        <button class="tab-btn active" onclick="filterPngGallery('ALL', this)">ALL PNGs</button>
+        <button class="tab-btn" onclick="filterPngGallery('BLOCK_5H', this)">36 BLOCK PNGs (12×5H)</button>
+        <button class="tab-btn" onclick="filterPngGallery('WINDOW_15H', this)">12 INTERVAL PNGs (15H)</button>
+        <button class="tab-btn" onclick="filterPngGallery('FINAL_60H', this)">3 FINAL 60H AVG PNGs</button>
+        <button class="tab-btn" onclick="filterPngGallery('MassLoss', this)">MASS LOSS (12+4+1)</button>
+        <button class="tab-btn" onclick="filterPngGallery('Humidity', this)">HUMIDITY (12+4+1)</button>
+        <button class="tab-btn" onclick="filterPngGallery('Temperature', this)">TEMPERATURE (12+4+1)</button>
+      </div>
+
+      <div class="png-grid" id="pngGridContainer"></div>
+
+      <div class="modal-actions">
+        <button class="modal-btn green" onclick="rebuildAllPngCharts(true)">REGENERATE ALL PNGs NOW</button>
+        <button class="modal-btn primary" onclick="downloadAllPngsZip()">DOWNLOAD ALL AS ZIP (PNG)</button>
+        <button class="modal-btn" onclick="closeModal('pngModal')">CLOSE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud & Telegram Configuration Modal -->
+  <div class="modal-backdrop" id="configModal">
+    <div class="modal-card" style="width: min(680px, 92vw);">
+      <div class="modal-header">
+        <h2>Cloud Storage &amp; Telegram PNG Sync Configuration</h2>
+        <button class="mini-btn" onclick="closeModal('configModal')">✕</button>
+      </div>
+      <div class="form-group">
+        <label>Firebase Realtime Database URL (must match ESP32 secrets.h):</label>
+        <input type="text" id="inputFirebaseUrl" placeholder="https://your-project-id-default-rtdb.firebaseio.com" />
+      </div>
+      <div class="form-group">
+        <label>Firebase Database Secret / Token (optional):</label>
+        <input type="password" id="inputFirebaseAuth" placeholder="Leave blank if not required" />
+      </div>
+      <div class="form-group">
+        <label>Telegram Bot Token (optional — sends generated PNG charts to Chat ID 7511657020):</label>
+        <input type="password" id="inputTgToken" placeholder="1234567890:AAFxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn" onclick="closeModal('configModal')">CANCEL</button>
+        <button class="modal-btn primary" onclick="saveCloudConfig()">SAVE &amp; SYNC</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
